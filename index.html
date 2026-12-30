@@ -26,7 +26,8 @@ nav button{border:0;padding:10px 2px}nav .on{background:var(--head);color:var(--
 <section id="home"><div class="stats" id="stats"></div><h2>জরুরি সতর্কতা</h2><div id="alerts"></div><h2>সাম্প্রতিক লেনদেন</h2><div id="recent"></div></section>
 <section id="meds" hidden><button class="pri full" id="new">নতুন ওষুধ যোগ করুন</button>
 <form class="card" id="f" hidden>
-<label>ওষুধের নাম<input id="n" required></label><label>পরিমাণ (পিস)<input id="q" type="number" min="0" step="1" required></label>
+<label>প্যাকেটের ছবি তুলুন (ইংরেজি লেখা পড়বে)<input id="cam" type="file" accept="image/*" capture="environment"></label><div id="scan" role="status"></div><details id="raw" hidden><summary>ছবি থেকে পড়া লেখা</summary><small id="txt"></small></details>
+<label>ওষুধের নাম<input id="n" required></label><label>ব্যাচ নম্বর<input id="b"></label><label>প্যাকেটের MRP (৳)<input id="mrp" type="number" min="0" step="0.01"></label><label>পরিমাণ (পিস)<input id="q" type="number" min="0" step="1" required></label>
 <label>বিক্রয়মূল্য প্রতি পিস (৳)<input id="p" type="number" min="0" step="0.01" required></label><label>মেয়াদ শেষ<input id="e" type="date" required></label>
 <label>রিঅর্ডার লেভেল<input id="l" type="number" min="0" step="1" value="20" required></label>
 <div class="row"><button class="pri">সেভ করুন</button><button type="button" id="cancel">বাতিল</button></div></form>
@@ -65,14 +66,14 @@ function fill(id,nodes,empty){$(id).replaceChildren(...(nodes.length?nodes:[el('
 const txRow=t=>line(`${t.k}: ${t.n}`,`${num(t.q)} পিস × ${tk(t.p)} = ${tk(t.q*t.p)}, ${new Date(t.d).toLocaleString('bn-BD')}`);
 function medCard(m){
  const c=el('div','','card'),s=status(m),low=m.q<=m.l;
- c.append(el('b',m.n),el('div',`স্টক ${num(m.q)} পিস, ${tk(m.p)}, মেয়াদ ${m.e}`));
+ c.append(el('b',m.n),el('div',`স্টক ${num(m.q)} পিস, ${tk(m.p)}, মেয়াদ ${m.e}${m.b?', ব্যাচ '+m.b:''}`));
  const bar=el('div','','pill'+(low?' low':'')),f=el('i');f.style.width=Math.min(100,m.q/(m.l*3||1)*100)+'%';bar.append(f);c.append(bar);
  if(low)c.append(el('div','লো স্টক, অর্ডার দিন','red'));if(s)c.append(el('div',s[0],s[1]));
  const r=el('div','','row'),q=el('input'),p=el('input');q.type=p.type='number';q.placeholder='পরিমাণ';p.placeholder='দাম/পিস';p.step='0.01';
  q.setAttribute('aria-label','পরিমাণ');p.setAttribute('aria-label','প্রতি পিস দাম');
  r.append(q,p,btn('বিক্রয়',()=>move(m,'বিক্রয়',+q.value,p.value===''?m.p:+p.value),'pri'),
  btn('ক্রয়',()=>p.value===''?say('ক্রয়মূল্য লিখুন'):move(m,'ক্রয়',+q.value,+p.value)),
- btn('এডিট',()=>{edit=m.id;for(const k of ['n','q','p','e','l'])$(k).value=m[k];$('f').hidden=false;$('f').scrollIntoView()}),
+ btn('এডিট',()=>{edit=m.id;for(const k of ['n','q','p','e','l','b','mrp'])$(k).value=m[k]??'';$('f').hidden=false;$('f').scrollIntoView()}),
  btn(ask===m.id?'নিশ্চিত? আবার চাপুন':'মুছুন',()=>{if(ask!==m.id){ask=m.id;return render()}if(edit===m.id)close();store({...data,items:data.items.filter(x=>x.id!==m.id)})}));
  c.append(r);return c}
 function render(){
@@ -87,10 +88,33 @@ function render(){
  const sum=k=>tk(data.tx.filter(t=>t.k===k&&day(new Date(t.d))===today()).reduce((a,t)=>a+t.q*t.p,0));
  const sec=(t,n)=>[el('h2',t),...(n.length?n:[el('div','কিছু নেই','card')])];
  $('report').replaceChildren(...sec('স্টক সারাংশ',[line(`${num(I.length)} ধরনের ওষুধ, ${num(I.reduce((a,m)=>a+m.q,0))} পিস`,`আজ বিক্রয় ${sum('বিক্রয়')}, আজ ক্রয় ${sum('ক্রয়')}`)]),...sec('লো স্টক তালিকা',L()),...sec('মেয়াদ উত্তীর্ণ',E(exp)),...sec('৩০ দিনের মধ্যে শেষ হবে',E(near)))}
-function close(){edit=null;$('f').reset();$('f').hidden=true}
+function close(){$('scan').textContent='';$('raw').hidden=true;scanId++;edit=null;$('f').reset();$('f').hidden=true}
+let scanId=0,lib=null;
+function readPack(text){
+ const o={},MON='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+ const mrp=text.match(/M\.?\s*R\.?\s*P\.?[^\d\n]{0,12}(\d+(?:\.\d{1,2})?)/i);if(mrp)o.mrp=mrp[1];
+ const bt=text.match(/(?:\bbatch|\bb\.\s*no|\blot)(?:\s*no)?[\s.:#-]*([A-Z0-9-]*\d[A-Z0-9-]*)/i);if(bt)o.b=bt[1];
+ const ex=text.match(/\bexp(?:iry)?(?:\.|\b)(?:\s*date)?[\s.:-]*(?:(\d{1,2})\s*[\/.-]\s*|([a-z]{3})[a-z]*[\s.\/-]*)(\d{4}|\d{2})(?![\/.\-\d])/i);
+ if(ex){const mo=ex[1]?+ex[1]:MON.indexOf(ex[2].toLowerCase())+1,y=ex[3].length===2?2000+ +ex[3]:+ex[3];
+  if(mo>=1&&mo<=12)o.e=`${y}-${String(mo).padStart(2,'0')}-${new Date(y,mo,0).getDate()}`}
+ return o}
+const loadLib=()=>lib||=new Promise((ok,no)=>{const x=document.createElement('script');x.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';x.crossOrigin='anonymous';x.onload=ok;x.onerror=()=>{lib=null;x.remove();no()};document.head.append(x)});
+$('cam').onchange=async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file)return;
+ const id=++scanId;$('scan').textContent='ছবি পড়া হচ্ছে, একটু অপেক্ষা করুন…';
+ try{await loadLib();const w=await Tesseract.createWorker('eng');let data;try{({data}=await w.recognize(file))}finally{await w.terminate()}
+  if(id!==scanId)return;
+  const o=readPack(data.text);
+  const big=(data.lines||[]).filter(l=>l.confidence>60&&/[a-z]{3}/i.test(l.text)&&!/mrp|exp|batch|mfg|ltd|pharma/i.test(l.text)).sort((a,b)=>(b.bbox.y1-b.bbox.y0)-(a.bbox.y1-a.bbox.y0))[0];
+  if(big)o.n=big.text.trim();
+  for(const k in o)if(!$(k).value)$(k).value=o[k];
+  $('txt').textContent=data.text;$('raw').hidden=false;
+  $('scan').textContent=Object.keys(o).length?'যা পাওয়া গেছে খালি ঘরে বসানো হয়েছে। প্যাকেটের সাথে মিলিয়ে তারপর সেভ করুন।':'কিছু বোঝা যায়নি। আলোতে কাছ থেকে আবার ছবি তুলুন।';
+ }catch(_){if(id===scanId)$('scan').textContent='ছবি পড়া যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।'}
+};
 $('new').onclick=()=>{close();$('f').hidden=false};$('cancel').onclick=close;$('s').oninput=render;
 $('f').onsubmit=e=>{e.preventDefault();
- const m={id:edit||Date.now().toString(36),n:$('n').value.trim(),q:+$('q').value,p:+$('p').value,e:$('e').value,l:+$('l').value},old=data.items.find(x=>x.id===edit);
+ const m={id:edit||Date.now().toString(36),n:$('n').value.trim(),q:+$('q').value,p:+$('p').value,e:$('e').value,l:+$('l').value,b:$('b').value.trim(),mrp:$('mrp').value},old=data.items.find(x=>x.id===edit);
  const tx=old&&old.q!==m.q?[log('সংশোধন',m.n,m.q-old.q,m.p),...data.tx]:data.tx;
  if(store({items:old?data.items.map(x=>x.id===edit?m:x):[...data.items,m],tx}))close()};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==b.dataset.t);ask=null;render();scrollTo(0,0)});
