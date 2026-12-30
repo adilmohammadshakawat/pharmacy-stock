@@ -1,0 +1,102 @@
+<!doctype html><html lang="bn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ফার্মেসি স্টক</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap">
+<style>
+:root{--bg:#eef6f2;--card:#fff;--ink:#082f2a;--mut:#56746d;--g:#00875f;--head:#063f35;--mint:#9df2cf;--red:#c8323c;--amb:#a96300;--line:#d3e6de}
+@media(prefers-color-scheme:dark){:root{--bg:#081512;--card:#10221d;--ink:#e5f5ef;--mut:#90aea5;--g:#1fbf8b;--red:#ff7b81;--amb:#f4b350;--line:#21382f;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'Hind Siliguri',system-ui,sans-serif;padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+header{background:var(--head);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 18px 22px;border-radius:0 0 32px 32px}
+header b{font-size:38px;display:block;color:var(--mint)}
+main{max-width:620px;margin:auto;padding:12px}h2{font-size:18px;margin:18px 4px 8px}
+.card{background:var(--card);border-radius:18px;padding:14px;margin:8px 0;border:1px solid var(--line)}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}.stats div{text-align:center;margin:0}.stats b{display:block;font-size:28px}
+input,button{font:inherit;border-radius:12px;border:1px solid var(--line);padding:9px 12px;background:var(--card);color:var(--ink);min-width:0;max-width:100%}
+button{font-weight:600}.pri{background:var(--g);border-color:var(--g);color:#fff}
+label{display:block;font-size:14px;color:var(--mut);margin-top:8px}label input,.full{width:100%}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.row input{width:96px}
+.pill{height:12px;border-radius:9px;background:var(--line);overflow:hidden;margin:8px 0}.pill i{display:block;height:100%;background:var(--g)}.pill.low i{background:var(--red)}
+.red{color:var(--red);font-weight:600}.amb{color:var(--amb);font-weight:600}small{color:var(--mut)}
+nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--card);border-top:1px solid var(--line);padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+nav button{border:0;padding:10px 2px}nav .on{background:var(--head);color:var(--mint)}
+[hidden]{display:none!important}#msg{position:sticky;top:6px;z-index:2;background:var(--head);color:#fff;border-radius:12px;padding:8px 14px}#msg:empty{display:none}
+</style></head><body>
+<header>ফার্মেসি স্টক<b id="val">৳০</b>মোট স্টকের বিক্রয়মূল্য</header>
+<main><div id="msg" role="status"></div>
+<section id="home"><div class="stats" id="stats"></div><h2>জরুরি সতর্কতা</h2><div id="alerts"></div><h2>সাম্প্রতিক লেনদেন</h2><div id="recent"></div></section>
+<section id="meds" hidden><button class="pri full" id="new">নতুন ওষুধ যোগ করুন</button>
+<form class="card" id="f" hidden>
+<label>ওষুধের নাম<input id="n" required></label><label>পরিমাণ (পিস)<input id="q" type="number" min="0" step="1" required></label>
+<label>বিক্রয়মূল্য প্রতি পিস (৳)<input id="p" type="number" min="0" step="0.01" required></label><label>মেয়াদ শেষ<input id="e" type="date" required></label>
+<label>রিঅর্ডার লেভেল<input id="l" type="number" min="0" step="1" value="20" required></label>
+<div class="row"><button class="pri">সেভ করুন</button><button type="button" id="cancel">বাতিল</button></div></form>
+<input class="full" id="s" type="search" placeholder="ওষুধ খুঁজুন" style="margin-top:8px"><div id="list"></div></section>
+<section id="hist" hidden><h2>ক্রয় ও বিক্রয়ের রেকর্ড</h2><div id="all"></div></section>
+<section id="rep" hidden><div id="report"></div><div class="card"><b>ব্যাকআপ</b><div class="row"><button class="pri" id="bk">ব্যাকআপ নামান</button></div><label>ব্যাকআপ থেকে ফেরান<input id="rs" type="file" accept=".json"></label><button id="ok" hidden>বর্তমান তথ্য মুছে ফেরান</button></div></section>
+</main>
+<nav><button data-t="home" class="on">ড্যাশবোর্ড</button><button data-t="meds">ওষুধ</button><button data-t="hist">লেনদেন</button><button data-t="rep">রিপোর্ট</button></nav>
+<script>
+const $=i=>document.getElementById(i),KEY='pharmacy-stock-v1';
+let data={items:[],tx:[]},ready=false,edit=null,ask=null,pending=null;
+const say=t=>{$('msg').textContent=t;clearTimeout(say.t);say.t=setTimeout(()=>$('msg').textContent='',5000)};
+const el=(t,x,c)=>{const e=document.createElement(t);e.textContent=x||'';if(c)e.className=c;return e};
+const btn=(t,f,c)=>{const b=el('button',t,c);b.type='button';b.onclick=f;return b};
+const day=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const today=()=>day(new Date()),soon=()=>day(new Date(Date.now()+30*864e5));
+const tk=n=>'৳'+n.toLocaleString('bn-BD',{maximumFractionDigits:2});
+const num=n=>n.toLocaleString('bn-BD');
+function parse(raw){const d=Array.isArray(raw)?{items:raw,tx:[]}:raw;
+ const ok=d&&Array.isArray(d.items)&&Array.isArray(d.tx)&&d.items.every(m=>m&&typeof m.id==='string'&&typeof m.n==='string'&&typeof m.e==='string'&&[m.q,m.p,m.l].every(Number.isFinite))&&d.tx.every(t=>t&&typeof t.n==='string'&&typeof t.d==='string'&&typeof t.k==='string'&&[t.q,t.p].every(Number.isFinite));
+ if(!ok)throw 0;return d}
+function store(next){
+ if(!ready){say('তথ্য পড়া যায়নি, তাই সেভ বন্ধ');return false}
+ try{localStorage.setItem(KEY,JSON.stringify(next));data=next;render();say('সেভ হয়েছে');return true}
+ catch(e){say('সেভ হয়নি। ফোনের জায়গা দেখুন।');return false}}
+const log=(k,n,q,p)=>({d:new Date().toISOString(),k,n,q,p});
+function move(m,kind,q,p){
+ if(!Number.isInteger(q)||q<1||!(p>=0))return say('সঠিক পরিমাণ ও দাম লিখুন');
+ const out=kind==='বিক্রয়';
+ if(out&&m.e<today())return say('মেয়াদোত্তীর্ণ ওষুধ বিক্রি করা যাবে না');
+ if(out&&q>m.q)return say('এত স্টক নেই');
+ store({items:data.items.map(x=>x.id===m.id?{...x,q:x.q+(out?-q:q)}:x),tx:[log(kind,m.n,q,p),...data.tx]})}
+function status(m){return m.e<today()?['মেয়াদ উত্তীর্ণ','red']:m.e<=soon()?['৩০ দিনের মধ্যে মেয়াদ শেষ','amb']:null}
+function line(title,sub,c){const d=el('div','','card');d.append(el('b',title),el('div',sub,c));return d}
+function fill(id,nodes,empty){$(id).replaceChildren(...(nodes.length?nodes:[el('div',empty,'card')]))}
+const txRow=t=>line(`${t.k}: ${t.n}`,`${num(t.q)} পিস × ${tk(t.p)} = ${tk(t.q*t.p)}, ${new Date(t.d).toLocaleString('bn-BD')}`);
+function medCard(m){
+ const c=el('div','','card'),s=status(m),low=m.q<=m.l;
+ c.append(el('b',m.n),el('div',`স্টক ${num(m.q)} পিস, ${tk(m.p)}, মেয়াদ ${m.e}`));
+ const bar=el('div','','pill'+(low?' low':'')),f=el('i');f.style.width=Math.min(100,m.q/(m.l*3||1)*100)+'%';bar.append(f);c.append(bar);
+ if(low)c.append(el('div','লো স্টক, অর্ডার দিন','red'));if(s)c.append(el('div',s[0],s[1]));
+ const r=el('div','','row'),q=el('input'),p=el('input');q.type=p.type='number';q.placeholder='পরিমাণ';p.placeholder='দাম/পিস';p.step='0.01';
+ q.setAttribute('aria-label','পরিমাণ');p.setAttribute('aria-label','প্রতি পিস দাম');
+ r.append(q,p,btn('বিক্রয়',()=>move(m,'বিক্রয়',+q.value,p.value===''?m.p:+p.value),'pri'),
+ btn('ক্রয়',()=>p.value===''?say('ক্রয়মূল্য লিখুন'):move(m,'ক্রয়',+q.value,+p.value)),
+ btn('এডিট',()=>{edit=m.id;for(const k of ['n','q','p','e','l'])$(k).value=m[k];$('f').hidden=false;$('f').scrollIntoView()}),
+ btn(ask===m.id?'নিশ্চিত? আবার চাপুন':'মুছুন',()=>{if(ask!==m.id){ask=m.id;return render()}if(edit===m.id)close();store({...data,items:data.items.filter(x=>x.id!==m.id)})}));
+ c.append(r);return c}
+function render(){
+ const I=[...data.items].sort((a,b)=>a.n.localeCompare(b.n)),low=I.filter(m=>m.q<=m.l),exp=I.filter(m=>m.e<today()),near=I.filter(m=>m.e>=today()&&m.e<=soon());
+ $('val').textContent=tk(I.reduce((a,m)=>a+m.q*m.p,0));
+ $('stats').replaceChildren(...[['মোট ওষুধ',I.length],['লো স্টক',low.length],['মেয়াদ সতর্কতা',exp.length+near.length]].map(([t,n])=>{const d=el('div',t,'card');d.prepend(el('b',num(n)));return d}));
+ const L=()=>low.map(m=>line(m.n,`লো স্টক: ${num(m.q)} পিস`,'red')),E=a=>a.map(m=>line(m.n,`${status(m)[0]}: ${m.e}, ${num(m.q)} পিস`,status(m)[1]));
+ fill('alerts',[...E([...exp,...near]),...L()],'কোনো সতর্কতা নেই');
+ fill('recent',data.tx.slice(0,5).map(txRow),'এখনো কোনো লেনদেন নেই');
+ fill('all',data.tx.map(txRow),'এখনো কোনো লেনদেন নেই');
+ fill('list',I.filter(m=>m.n.toLowerCase().includes($('s').value.toLowerCase())).map(medCard),'কোনো ওষুধ পাওয়া যায়নি');
+ const sum=k=>tk(data.tx.filter(t=>t.k===k&&day(new Date(t.d))===today()).reduce((a,t)=>a+t.q*t.p,0));
+ const sec=(t,n)=>[el('h2',t),...(n.length?n:[el('div','কিছু নেই','card')])];
+ $('report').replaceChildren(...sec('স্টক সারাংশ',[line(`${num(I.length)} ধরনের ওষুধ, ${num(I.reduce((a,m)=>a+m.q,0))} পিস`,`আজ বিক্রয় ${sum('বিক্রয়')}, আজ ক্রয় ${sum('ক্রয়')}`)]),...sec('লো স্টক তালিকা',L()),...sec('মেয়াদ উত্তীর্ণ',E(exp)),...sec('৩০ দিনের মধ্যে শেষ হবে',E(near)))}
+function close(){edit=null;$('f').reset();$('f').hidden=true}
+$('new').onclick=()=>{close();$('f').hidden=false};$('cancel').onclick=close;$('s').oninput=render;
+$('f').onsubmit=e=>{e.preventDefault();
+ const m={id:edit||Date.now().toString(36),n:$('n').value.trim(),q:+$('q').value,p:+$('p').value,e:$('e').value,l:+$('l').value},old=data.items.find(x=>x.id===edit);
+ const tx=old&&old.q!==m.q?[log('সংশোধন',m.n,m.q-old.q,m.p),...data.tx]:data.tx;
+ if(store({items:old?data.items.map(x=>x.id===edit?m:x):[...data.items,m],tx}))close()};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==b.dataset.t);ask=null;render();scrollTo(0,0)});
+$('bk').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download=`pharmacy-backup-${today()}.json`;a.click();say('ডাউনলোড ফোল্ডারে ফাইলটি দেখে নিন')};
+$('rs').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{pending=parse(JSON.parse(await f.text()));$('ok').hidden=false;say(`ব্যাকআপে ${num(pending.items.length)}টি ওষুধ আছে`)}catch(_){pending=null;$('ok').hidden=true;say('এটি সঠিক ব্যাকআপ ফাইল নয়')}e.target.value=''};
+$('ok').onclick=()=>{ready=true;if(pending&&store(pending))$('ok').hidden=true};
+try{const raw=localStorage.getItem(KEY);if(raw)data=parse(JSON.parse(raw));ready=true}catch(e){say('সেভ করা তথ্য পড়া যায়নি। ব্যাকআপ থেকে ফেরান।')}
+render();navigator.storage?.persist?.();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
